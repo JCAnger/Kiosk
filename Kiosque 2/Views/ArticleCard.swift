@@ -5,12 +5,12 @@ import SwiftUI
 /// Icône du site d'un flux, avec une icône système tant qu'elle n'est pas disponible.
 struct FeedIconView: View {
     let host: String?
-    @State private var image: NSImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         Group {
             if let image {
-                Image(nsImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: DS.Radius.icon, style: .continuous))
@@ -22,7 +22,7 @@ struct FeedIconView: View {
         .frame(width: DS.Size.feedIcon, height: DS.Size.feedIcon)
         .task(id: host) {
             guard let host, let data = await FaviconService.shared.iconData(forHost: host) else { return }
-            image = NSImage(data: data)
+            image = PlatformImage(data: data)
         }
         .accessibilityHidden(true)
     }
@@ -60,7 +60,7 @@ struct ArticleCard: View {
     private var content: some View {
         HStack(alignment: .top, spacing: DS.Spacing.small + DS.Spacing.small / 2) {
             if thumb != .none {
-                ArticleImage(url: article.imageURL)
+                ArticleImage(url: article.imageURL, pageURL: article.link)
                     .frame(width: thumb.side, height: thumb.side)
                     .clipShape(RoundedRectangle(cornerRadius: DS.Radius.button, style: .continuous))
             }

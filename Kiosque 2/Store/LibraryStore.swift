@@ -1,7 +1,12 @@
 import SwiftUI
 import Observation
-import AppKit
 import UniformTypeIdentifiers
+import UserNotifications
+#if canImport(AppKit)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 private struct Library: Codable {
     var folders: [Folder] = []
@@ -20,6 +25,9 @@ final class LibraryStore {
     // Navigation et état de l'interface
     var sidebar: SidebarItem? = .all
     var selectedArticleID: String?
+    /// Incrémenté à chaque appui sur un article : sur iPhone, la sélection seule ne change rien
+    /// quand l'article est déjà sélectionné, il faut donc demander explicitement l'affichage de la lecture.
+    var articleOpenRequest = 0
     var filter: ArticleFilter = .all
     var searchText = ""
     var timelineOpen = false
@@ -30,11 +38,25 @@ final class LibraryStore {
     var showAddFeed = false
     var showAddFolder = false
 
+    /// Date maximale de publication, en jours : les articles plus anciens ne sont ni ajoutés ni affichés
+    /// (sauf favoris et « à lire plus tard »).
+    var maxAgeDays: Int = ArticleRules.defaultMaxAgeDays {
+        didSet {
+            guard maxAgeDays != oldValue else { return }
+            UserDefaults.standard.set(maxAgeDays, forKey: Self.maxAgeDaysKey)
+            prune()
+            scheduleSave()
+            updateBadge()
+            ensureSelection()
+        }
+    }
+
     /// Langue des flux affichés. Les flux des deux langues restent téléchargés : seul l'affichage change.
     var language: FeedLanguage = .systemDefault {
         didSet {
             guard language != oldValue else { return }
             UserDefaults.standard.set(language.rawValue, forKey: Self.feedLanguageKey)
+            cloudSync?.scheduleSync()
             resetSidebarIfUnavailable()
             updateBadge()
             ensureSelection()
@@ -45,6 +67,7 @@ final class LibraryStore {
 
     private static let defaultsVersionKey = "defaultFeedsVersion"
     private static let feedLanguageKey = "feedLanguage"
+    private static let maxAgeDaysKey = "maxAgeDays"
     private static let didMergeLegacyFolderKey = "didMergeLegacyActualiteFolder"
     private static let favoriteThemesKey = "favoriteThemes"
     /// Nombre de flux récupérés en parallèle à l'ajout de la sélection préinstallée.
@@ -56,8 +79,16 @@ final class LibraryStore {
     /// bibliothèque pour ne pas changer son format.
     var favoriteThemes: [Theme] = []
 
+    /// Date de la dernière synchronisation iCloud réussie, affichée dans les Réglages.
+    var lastCloudSync: Date?
+
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// Synchronisation iCloud (clé-valeur) de la bibliothèque et des réglages.
+    @ObservationIgnored private(set) var cloudSync: CloudSyncService?
+    /// Clés de doublon des articles connus, pour ne pas les recalculer à chaque flux actualisé.
+    /// `nil` dès qu'un article est retiré : elles sont alors recalculées à la demande.
+    @ObservationIgnored private var knownLinkKeys: Set<String>?
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -66,8 +97,22 @@ final class LibraryStore {
         fileURL = base.appendingPathComponent("bibliotheque.json")
         load()
         favoriteThemes = Self.loadFavoriteThemes()
+        // L'app s'ouvre sur la sélection de thèmes favoris, s'il y en a.
+        sidebar = favoriteThemes.isEmpty ? .all : .favoriteThemes
         language = UserDefaults.standard.string(forKey: Self.feedLanguageKey)
             .flatMap(FeedLanguage.init(rawValue:)) ?? .systemDefault
+        let storedMaxAge = UserDefaults.standard.integer(forKey: Self.maxAgeDaysKey)
+        // Une ancienne valeur (14 ou 30 jours) n'existe plus dans les choix : on la ramène au maximum.
+        let longestChoice = ArticleRules.maxAgeChoices.max() ?? ArticleRules.defaultMaxAgeDays
+        maxAgeDays = storedMaxAge > 0 ? min(storedMaxAge, longestChoice) : ArticleRules.defaultMaxAgeDays
+
+        cloudSync = CloudSyncService(
+            cloud: ICloudKeyValueStore(),
+            baseURL: base.appendingPathComponent("sync-state.json"),
+            readSnapshot: { [weak self] in self?.syncSnapshot() ?? SyncSnapshot() },
+            apply: { [weak self] plan in self?.applySync(plan) },
+            onSynced: { [weak self] date in self?.lastCloudSync = date }
+        )
     }
 
     // MARK: Persistance
@@ -83,7 +128,7 @@ final class LibraryStore {
         }
     }
 
-    private func scheduleSave() {
+    func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
@@ -97,6 +142,7 @@ final class LibraryStore {
         encoder.dateEncodingStrategy = .iso8601
         let lib = Library(folders: folders, feeds: feeds, articles: articles)
         if let data = try? encoder.encode(lib) { try? data.write(to: fileURL, options: .atomic) }
+        cloudSync?.scheduleSync()
     }
 
     // MARK: Lecture des données
@@ -115,7 +161,8 @@ final class LibraryStore {
     /// Articles des flux affichés. Un article dont le flux a été supprimé (favori, par exemple) reste visible.
     private var shownArticles: [Article] {
         let hidden = Set(feeds.filter { !SuggestedFeed.isShown(feedURL: $0.url, in: language) }.map(\.id))
-        return hidden.isEmpty ? articles : articles.filter { !hidden.contains($0.feedID) }
+        let cutoff = ArticleRules.cutoff(maxAgeDays: maxAgeDays)
+        return articles.filter { !hidden.contains($0.feedID) && !ArticleRules.isExpired($0, cutoff: cutoff) }
     }
 
     /// Si la sélection de la barre latérale n'existe plus dans cette langue, on revient à « Tous les articles ».
@@ -152,6 +199,9 @@ final class LibraryStore {
         case .starred: return articles.filter { $0.isStarred }
         case .readLater: return articles.filter { $0.isReadLater }
         case .today: return articles.filter { Calendar.current.isDateInToday($0.date) }
+        case .favoriteThemes:
+            let ids = Set(shownFeeds.filter { theme(of: $0).map(favoriteThemes.contains) ?? false }.map { $0.id })
+            return articles.filter { ids.contains($0.feedID) }
         case .folder(let id):
             let ids = Set(feeds.filter { $0.folderID == id }.map { $0.id })
             return articles.filter { ids.contains($0.feedID) }
@@ -181,12 +231,20 @@ final class LibraryStore {
     func isFavorite(_ theme: Theme) -> Bool { favoriteThemes.contains(theme) }
 
     func toggleFavorite(_ theme: Theme) {
-        if let index = favoriteThemes.firstIndex(of: theme) {
-            favoriteThemes.remove(at: index)
+        var themes = favoriteThemes
+        if let index = themes.firstIndex(of: theme) {
+            themes.remove(at: index)
         } else {
-            favoriteThemes.append(theme)
+            themes.append(theme)
         }
-        UserDefaults.standard.set(favoriteThemes.map(\.rawValue), forKey: Self.favoriteThemesKey)
+        setFavoriteThemes(themes)
+    }
+
+    /// Enregistre les thèmes préférés et les partage avec iCloud.
+    func setFavoriteThemes(_ themes: [Theme]) {
+        favoriteThemes = themes
+        UserDefaults.standard.set(themes.map(\.rawValue), forKey: Self.favoriteThemesKey)
+        cloudSync?.scheduleSync()
     }
 
     /// Change le thème d'un flux (par exemple pour un flux ajouté à la main, sans thème).
@@ -197,7 +255,10 @@ final class LibraryStore {
     }
 
     private static func loadFavoriteThemes() -> [Theme] {
-        let raw = UserDefaults.standard.stringArray(forKey: favoriteThemesKey) ?? []
+        // Premier lancement (rien d'enregistré) : sélection de départ. Une liste vide choisie reste vide.
+        guard let raw = UserDefaults.standard.stringArray(forKey: favoriteThemesKey) else {
+            return Theme.defaultFavorites
+        }
         return raw.compactMap(Theme.init(rawValue:))
     }
 
@@ -223,11 +284,16 @@ final class LibraryStore {
             .sorted { (order.firstIndex(of: $0.theme) ?? .max) < (order.firstIndex(of: $1.theme) ?? .max) }
     }
 
-    /// Contenu de la colonne « Thèmes favoris » : les derniers articles de chaque thème favori,
-    /// dans l'ordre des favoris, quelle que soit la sélection de la barre latérale.
+    /// Actus proches d'un article : les plus récentes du même thème.
+    func relatedArticles(to article: Article) -> [Article] {
+        TopArticles.related(to: article, in: shownArticles, themeByFeed: themeByFeed)
+    }
+
+    /// Contenu de la colonne « Thèmes favoris » : tous les articles de chaque thème favori, du plus
+    /// récent au plus ancien, dans l'ordre des favoris, quelle que soit la sélection de la barre latérale.
     var favoriteSections: [TopSection] {
         let sections = TopArticles.sections(articles: shownArticles, themeByFeed: themeByFeed, selected: nil,
-                                            limitPerTheme: TopArticles.latestPerTheme)
+                                            limitPerTheme: .max)
         return TopArticles.favoriteSections(sections, favorites: favoriteThemes)
     }
 
@@ -256,6 +322,7 @@ final class LibraryStore {
         case .starred: return "Favoris"
         case .readLater: return "À lire plus tard"
         case .today: return "Aujourd’hui"
+        case .favoriteThemes: return "Mes thèmes favoris"
         case .folder(let id): return folders.first { $0.id == id }?.name ?? "Dossier"
         case .feed(let id): return feed(id)?.title ?? "Flux"
         case .theme(let theme): return theme.label
@@ -288,7 +355,8 @@ final class LibraryStore {
     }
 
     func openInBrowser(_ id: String?) {
-        if let link = article(id)?.link { NSWorkspace.shared.open(link) }
+        guard let link = article(id)?.link else { return }
+        SystemActions.open(link)
     }
 
     /// Garde toujours un article sélectionné : le premier de la liste affichée par défaut.
@@ -308,7 +376,12 @@ final class LibraryStore {
 
     func updateBadge() {
         let n = shownArticles.filter { !$0.isRead }.count
+        #if canImport(AppKit)
         NSApplication.shared.dockTile.badgeLabel = n > 0 ? String(n) : ""
+        #else
+        // Sans autorisation de notifications, le système ignore simplement le badge.
+        UNUserNotificationCenter.current().setBadgeCount(n)
+        #endif
     }
 
     // MARK: Dossiers et flux
@@ -348,6 +421,7 @@ final class LibraryStore {
     func deleteFeed(_ id: UUID) {
         feeds.removeAll { $0.id == id }
         articles.removeAll { $0.feedID == id && !$0.isStarred }
+        knownLinkKeys = nil
         if sidebar == .feed(id) { sidebar = .all }
         scheduleSave()
         updateBadge()
@@ -467,6 +541,11 @@ final class LibraryStore {
     // MARK: Actualisation
 
     func start() async {
+        // D'abord iCloud : les flux et réglages des autres appareils arrivent avant la sélection préinstallée.
+        cloudSync?.start()
+        // Nettoie d'emblée les articles trop anciens et les doublons déjà enregistrés.
+        prune()
+        scheduleSave()
         updateBadge()
         // Premier lancement ou nouvelle version de la sélection : on ajoute les flux préinstallés
         // manquants des deux langues (la langue affichée d'abord). On ne mémorise la version que si
@@ -541,13 +620,25 @@ final class LibraryStore {
 
     private func merge(_ parsed: ParsedFeed, into feedID: UUID) {
         let existing = Set(articles.filter { $0.feedID == feedID }.map { $0.id })
+        let cutoff = ArticleRules.cutoff(maxAgeDays: maxAgeDays)
+        // Le même ensemble contient les clés d'adresse et les clés de photo (préfixe `img|`).
+        var linkKeys = knownLinkKeys ?? Set(articles.flatMap { article in
+            [article.link.map(ArticleRules.duplicateKey(for:)),
+             ArticleRules.imageKey(feedID: article.feedID, imageURL: article.imageURL)].compactMap { $0 }
+        })
         var fresh: [Article] = []
         for it in parsed.items {
             let key = it.guid ?? it.link?.absoluteString ?? it.title
             let id = "\(feedID.uuidString)|\(key)"
             guard !existing.contains(id) else { continue }
+            // Trop ancien : on ne l'ajoute pas. Sans date publiée, l'article compte comme récent.
+            if let published = it.date, published < cutoff { continue }
+            // Déjà reçu par un autre flux (même adresse) : on ne le garde qu'une fois.
+            if let link = it.link, !linkKeys.insert(ArticleRules.duplicateKey(for: link)).inserted { continue }
             let body = it.contentHTML ?? it.summaryHTML
             let image = it.imageURL ?? HTML.firstImage(in: it.contentHTML ?? "") ?? HTML.firstImage(in: it.summaryHTML)
+            // Même photo dans le même flux : on ne garde qu'un article.
+            if let imageKey = ArticleRules.imageKey(feedID: feedID, imageURL: image), !linkKeys.insert(imageKey).inserted { continue }
             fresh.append(Article(
                 id: id,
                 feedID: feedID,
@@ -560,17 +651,27 @@ final class LibraryStore {
                 imageURL: image
             ))
         }
+        knownLinkKeys = linkKeys
         guard !fresh.isEmpty else { return }
         articles.append(contentsOf: fresh)
         articles.sort { $0.date > $1.date }
     }
 
-    /// Supprime les articles lus, anciens, ni favoris ni « à lire plus tard ».
+    /// Supprime les articles trop anciens, les articles lus anciens et les doublons.
+    /// Les favoris et les articles « à lire plus tard » ne sont jamais supprimés pour leur âge.
     private func prune() {
+        let maxAgeCutoff = ArticleRules.cutoff(maxAgeDays: maxAgeDays)
+        articles.removeAll { ArticleRules.isExpired($0, cutoff: maxAgeCutoff) }
+
         let days = UserDefaults.standard.object(forKey: "keepDays") as? Int ?? 30
-        guard days > 0 else { return }
-        let limit = Date().addingTimeInterval(-Double(days) * 86_400)
-        articles.removeAll { $0.isRead && !$0.isStarred && !$0.isReadLater && $0.date < limit }
+        if days > 0 {
+            let limit = Date().addingTimeInterval(-Double(days) * 86_400)
+            articles.removeAll { $0.isRead && !$0.isStarred && !$0.isReadLater && $0.date < limit }
+        }
+
+        let feedOrder = Dictionary(uniqueKeysWithValues: feeds.enumerated().map { ($1.id, $0) })
+        articles = ArticleRules.deduplicated(articles, feedOrder: feedOrder)
+        knownLinkKeys = nil
     }
 
     // MARK: OPML

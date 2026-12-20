@@ -103,6 +103,8 @@ struct SettingsView: View {
     @AppStorage("tint") private var tint: TintChoice = .blue
     @AppStorage("displayMode") private var displayMode: DisplayMode = .liste
     @AppStorage("thumbnailSize") private var thumb: ThumbnailSize = .medium
+    /// Partagé avec `ReaderModePicker` : le même réglage que dans la barre latérale.
+    @AppStorage("readerMode") private var readerMode: ReaderMode = .lecture
 
     @AppStorage("readerFont") private var font: ReaderFont = .system
     @AppStorage("readerSize") private var size: Double = 18
@@ -111,6 +113,16 @@ struct SettingsView: View {
 
     @AppStorage("refreshMinutes") private var refreshMinutes = 15
     @AppStorage("keepDays") private var keepDays = 30
+    @AppStorage(CloudSyncService.enabledKey) private var iCloudSync = true
+
+    /// Phrase d'état de la synchronisation iCloud.
+    private var iCloudStatus: String {
+        guard FileManager.default.ubiquityIdentityToken != nil else {
+            return String(localized: "iCloud indisponible : connectez-vous dans les réglages du système.")
+        }
+        guard let date = store.lastCloudSync else { return String(localized: "En attente") }
+        return String(localized: "Dernière synchronisation \(date.formatted(date: .omitted, time: .shortened))")
+    }
 
     var body: some View {
         TabView {
@@ -145,6 +157,23 @@ struct SettingsView: View {
                         ForEach(ThumbnailSize.allCases) { Text($0.label).tag($0) }
                     }
                 }
+                Section {
+                    Picker("Langue des flux", selection: Bindable(store).language) {
+                        ForEach(FeedLanguage.allCases) { Text($0.label).tag($0) }
+                    }
+                } header: {
+                    Text("Langue")
+                } footer: {
+                    Text("Flux français ou flux anglais.")
+                }
+                Section("Thèmes favoris") {
+                    ForEach(Theme.allCases) { theme in
+                        Toggle(isOn: Binding(get: { store.isFavorite(theme) },
+                                             set: { _ in store.toggleFavorite(theme) })) {
+                            Label(theme.label, systemImage: theme.icon)
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
             .tabItem { Label("Affichage", systemImage: "paintbrush") }
@@ -159,6 +188,11 @@ struct SettingsView: View {
                     }
                     LabeledContent("Interligne : \(String(format: "%.1f", lineHeight))") {
                         Slider(value: $lineHeight, in: 1.3...2.0, step: 0.1).frame(width: 200)
+                    }
+                }
+                Section("Mode de lecture") {
+                    Picker("Mode par défaut", selection: $readerMode) {
+                        ForEach(ReaderMode.allCases) { Text($0.label).tag($0) }
                     }
                 }
                 Section("Texte intégral") {
@@ -177,12 +211,27 @@ struct SettingsView: View {
                         Text("Toutes les heures").tag(60)
                         Text("Manuellement").tag(0)
                     }
+                    Picker("Date max de publication", selection: Bindable(store).maxAgeDays) {
+                        ForEach(ArticleRules.maxAgeChoices, id: \.self) { days in
+                            Text(days == 1 ? "1 jour" : "\(days) jours").tag(days)
+                        }
+                    }
                     Picker("Conserver les articles lus", selection: $keepDays) {
                         Text("7 jours").tag(7)
                         Text("30 jours").tag(30)
                         Text("90 jours").tag(90)
                         Text("Toujours").tag(0)
                     }
+                }
+                Section {
+                    Toggle("Synchroniser avec iCloud", isOn: $iCloudSync)
+                    if iCloudSync {
+                        LabeledContent("État") { Text(iCloudStatus).foregroundStyle(.secondary) }
+                    }
+                } header: {
+                    Text("iCloud")
+                } footer: {
+                    Text("Vos flux, dossiers, favoris, notes, articles lus et réglages sont partagés entre vos appareils. Le contenu des articles n’est pas synchronisé.")
                 }
                 Section("Sauvegarde") {
                     HStack {
@@ -193,7 +242,61 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("Flux", systemImage: "dot.radiowaves.up.forward") }
+
+            AboutSettings()
+                .tabItem { Label("À propos", systemImage: "info.circle") }
         }
-        .frame(width: 520, height: 380)
+        // Réactiver la synchronisation la lance aussitôt.
+        .onChange(of: iCloudSync) { _, isOn in
+            if isOn { store.cloudSync?.scheduleSync() }
+        }
+        #if os(macOS)
+        .frame(width: 520, height: 460)
+        #endif
     }
+}
+
+// MARK: - À propos
+
+/// Nom, version et slogan de l'app.
+struct AboutSettings: View {
+    /// Version lue dans l'Info.plist : « 1.0 (3) ».
+    private var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return "\(version) (\(build))"
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: DS.Spacing.small) {
+                    Image("Logo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: DS.Size.aboutLogo, height: DS.Size.aboutLogo)
+                        .clipShape(RoundedRectangle(cornerRadius: DS.Size.aboutLogo * DS.Size.iconCornerRatio,
+                                                    style: .continuous))
+                        .accessibilityHidden(true)
+                    Text(verbatim: AppInfo.name).font(.title2.bold())
+                    Text("Toute l’actu, en un coup d’œil")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, DS.Spacing.small)
+                .accessibilityElement(children: .combine)
+            }
+            Section {
+                LabeledContent("Version", value: versionText)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+#Preview("À propos") {
+    AboutSettings()
 }

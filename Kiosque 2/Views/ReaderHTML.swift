@@ -3,11 +3,12 @@ import Foundation
 /// Génère la page HTML du mode « Lecture » (typographie réglable, clair/sombre automatique).
 enum ReaderHTML {
 
-    static func build(article: Article, source: String, font: ReaderFont, size: Double, lineHeight: Double) -> String {
+    static func build(article: Article, source: String, font: ReaderFont, size: Double, lineHeight: Double,
+                       fallbackImageURL: URL? = nil) -> String {
         let body = article.html ?? "<p>\(HTML.escape(article.summary))</p>"
 
         var header = ""
-        if let img = article.imageURL, !body.contains(img.absoluteString) {
+        if let img = article.imageURL ?? fallbackImageURL, !body.contains(img.absoluteString) {
             header = "<img class=\"hero\" src=\"\(HTML.escape(img.absoluteString))\">"
         }
 
@@ -19,6 +20,7 @@ enum ReaderHTML {
         <!doctype html>
         <html lang="fr"><head><meta charset="utf-8">
         <meta name="color-scheme" content="light dark">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
         :root { --fg:#1d1d1f; --sub:#6e6e73; --line:#d2d2d7; --link:#0062e0; --quote:#f5f5f7; }
         @media (prefers-color-scheme: dark) {

@@ -2,26 +2,31 @@ import SwiftUI
 
 // MARK: - Image d'article
 
+/// Photo d'un article, chargée seulement quand la vue apparaît et abandonnée si elle disparaît.
 struct ArticleImage: View {
     let url: URL?
+    /// Page de l'article : si le flux ne donne pas de photo, on y cherche l'image de partage.
+    var pageURL: URL?
+    /// Largeur minimale souhaitée, en pixels : en dessous, on cherche une meilleure image sur la page.
+    var minPixelWidth = 0
+    @State private var image: CGImage?
 
     var body: some View {
         Color.secondary.opacity(0.12)
             .overlay {
-                if let url {
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image.resizable().scaledToFill()
-                        default:
-                            Image(systemName: "newspaper").font(.title2).foregroundStyle(.tertiary)
-                        }
-                    }
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill()
                 } else {
                     Image(systemName: "newspaper").font(.title2).foregroundStyle(.tertiary)
                 }
             }
             .clipped()
+            // `task(id:)` démarre à l'apparition, s'annule à la disparition et se relance si
+            // la ligne recyclée par la liste change d'article.
+            .task(id: [url, pageURL]) {
+                image = nil
+                image = await ArticleImageService.shared.image(for: url, pageURL: pageURL, minPixelWidth: minPixelWidth)
+            }
     }
 }
 
@@ -37,7 +42,7 @@ struct ArticleRow: View {
         HStack(alignment: .top, spacing: 12) {
             text
             if thumb != .none {
-                ArticleImage(url: article.imageURL)
+                ArticleImage(url: article.imageURL, pageURL: article.link)
                     .frame(width: thumb.side, height: thumb.side)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
@@ -86,11 +91,8 @@ struct ArticleMenu: View {
         Button(article.isReadLater ? "Retirer de « À lire plus tard »" : "À lire plus tard") { store.toggleReadLater(article.id) }
         Divider()
         if let link = article.link {
-            Button("Ouvrir dans le navigateur") { NSWorkspace.shared.open(link) }
-            Button("Copier le lien") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(link.absoluteString, forType: .string)
-            }
+            Button("Ouvrir dans le navigateur") { SystemActions.open(link) }
+            Button("Copier le lien") { SystemActions.copy(link.absoluteString) }
         }
     }
 }
@@ -108,6 +110,10 @@ struct ArticleListView: View {
         Group {
             if store.feeds.isEmpty {
                 EmptyLibraryView()
+            } else if store.sidebar == .favoriteThemes && store.favoriteThemes.isEmpty {
+                ContentUnavailableView("Aucun thème favori",
+                                       systemImage: "star",
+                                       description: Text("Ajoutez des thèmes favoris dans les Réglages, onglet Affichage, ou par un appui long sur un thème."))
             } else if items.isEmpty {
                 ContentUnavailableView("Aucun article",
                                        systemImage: "tray",
@@ -128,6 +134,7 @@ struct ArticleListView: View {
                     ForEach(items) { a in
                         Button {
                             store.selectedArticleID = a.id
+                            store.articleOpenRequest += 1
                         } label: {
                             ArticleCard(article: a,
                                         feedTitle: store.feed(a.feedID)?.title ?? "",

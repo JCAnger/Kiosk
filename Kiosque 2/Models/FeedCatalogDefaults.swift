@@ -6,7 +6,7 @@ extension SuggestedFeed {
 
     /// À incrémenter à chaque changement de `defaultURLs` : au lancement suivant, l'app ajoute
     /// les flux préinstallés manquants, dans les deux langues.
-    static let defaultsVersion = 4
+    static let defaultsVersion = 5
 
     /// - Parameter storedVersion: dernière version appliquée (0 si aucune n'a jamais été appliquée).
     static func needsDefaultsCompletion(storedVersion: Int) -> Bool {
@@ -36,6 +36,11 @@ extension SuggestedFeed {
         "https://www.lefigaro.fr/rss/figaro_flash-actu.xml",   // Le Figaro – Flash actu
         "https://www.ledauphine.com/rss",   // Le Dauphiné libéré
         "https://www.republicain-lorrain.fr/rss",   // Le Républicain lorrain
+        "https://www.nouvelobs.com/a-la-une/rss.xml",   // L’Obs
+        "https://www.atlantico.fr/rss.xml",   // Atlantico
+        "https://charliehebdo.fr/feed/",   // Charlie Hebdo
+        "https://www.lalsace.fr/rss",   // L’Alsace
+        "https://api.arretsurimages.net/api/public/rss/all-content",   // Arrêt sur images
 
         // fr · monde
         "https://www.france24.com/fr/rss",   // France 24
@@ -63,6 +68,10 @@ extension SuggestedFeed {
         "https://www.20minutes.fr/feeds/rss-politique.xml",   // 20 Minutes – Politique
         "https://regards.fr/feed/",   // Regards
         "https://www.bfmtv.com/rss/politique/",   // BFMTV – Politique
+        "https://www.causeur.fr/feed",   // Causeur
+        "https://www.lopinion.fr/index.rss",   // L’Opinion
+        "https://www.lecanardenchaine.fr/rss/index.xml",   // Le Canard enchaîné
+        "https://www.contexte.com/articles/rss",   // Contexte
 
         // fr · economie
         "https://www.lesechos.fr/rss/rss_une.xml",   // Les Echos – Une
@@ -77,6 +86,8 @@ extension SuggestedFeed {
         "https://www.maddyness.com/feed/",   // Maddyness
         "https://www.economiematin.fr/rss",   // Economie Matin
         "https://www.liberation.fr/arc/outboundfeeds/rss-all/category/economie/?outputType=xml",   // Libération – Économie
+        "https://www.latribune.fr/rss/rubriques/actualite.html",   // La Tribune
+        "https://feed.prismamediadigital.com/v1/cap/rss?limit=20",   // Capital
 
         // fr · tech
         "https://www.numerama.com/feed/",   // Numerama

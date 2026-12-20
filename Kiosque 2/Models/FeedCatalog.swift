@@ -180,6 +180,19 @@ extension SuggestedFeed {
         // MARK: Idées
         SuggestedFeed("Le Monde – Idées", "https://www.lemonde.fr/idees/rss_full.xml", theme: .culture),
         SuggestedFeed("Le Grand Continent", "https://legrandcontinent.eu/fr/feed/", theme: .monde),
-        SuggestedFeed("Usbek & Rica", "https://usbeketrica.com/fr/rss", theme: .culture)
+        SuggestedFeed("Usbek & Rica", "https://usbeketrica.com/fr/rss", theme: .culture),
+
+        // MARK: Hebdos, régionale et analyse
+        SuggestedFeed("L’Obs", "https://www.nouvelobs.com/a-la-une/rss.xml", theme: .france),
+        SuggestedFeed("Atlantico", "https://www.atlantico.fr/rss.xml", theme: .france),
+        SuggestedFeed("Charlie Hebdo", "https://charliehebdo.fr/feed/", theme: .france),
+        SuggestedFeed("L’Alsace", "https://www.lalsace.fr/rss", theme: .france),
+        SuggestedFeed("Arrêt sur images", "https://api.arretsurimages.net/api/public/rss/all-content", theme: .france),
+        SuggestedFeed("Causeur", "https://www.causeur.fr/feed", theme: .politique),
+        SuggestedFeed("L’Opinion", "https://www.lopinion.fr/index.rss", theme: .politique),
+        SuggestedFeed("Le Canard enchaîné", "https://www.lecanardenchaine.fr/rss/index.xml", theme: .politique),
+        SuggestedFeed("Contexte", "https://www.contexte.com/articles/rss", theme: .politique),
+        SuggestedFeed("La Tribune", "https://www.latribune.fr/rss/rubriques/actualite.html", theme: .economie),
+        SuggestedFeed("Capital", "https://feed.prismamediadigital.com/v1/cap/rss?limit=20", theme: .economie)
     ]
 }

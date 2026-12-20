@@ -23,6 +23,9 @@ enum Theme: String, CaseIterable, Identifiable, Codable, Hashable {
 
     var id: String { rawValue }
 
+    /// Thèmes préférés proposés au premier lancement.
+    static let defaultFavorites: [Theme] = [.monde, .tech]
+
     /// Thèmes préférés d'abord, puis les autres, chacun groupe gardant son ordre d'origine.
     static func favoritesFirst(_ themes: [Theme], favorites: [Theme]) -> [Theme] {
         themes.filter { favorites.contains($0) } + themes.filter { !favorites.contains($0) }
@@ -81,6 +84,8 @@ struct Article: Identifiable, Codable, Hashable {
 
 enum SidebarItem: Hashable {
     case all, unread, starred, readLater, today
+    /// Articles des thèmes marqués en favori.
+    case favoriteThemes
     case folder(UUID)
     case feed(UUID)
     case theme(Theme)

@@ -3,51 +3,23 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("displayMode") private var mode: DisplayMode = .liste
     @AppStorage("thumbnailSize") private var thumb: ThumbnailSize = .medium
+    /// Colonne affichée quand l'app est repliée en une seule colonne (iPhone).
+    @State private var compactColumn: NavigationSplitViewColumn = .sidebar
 
     var body: some View {
         @Bindable var store = store
 
-        Group {
-            if mode == .liste {
-                NavigationSplitView {
-                    SidebarView()
-                        .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
-                } content: {
-                    ArticleListView()
-                        .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
-                } detail: {
-                    HStack(spacing: 0) {
-                        ReaderView(articleID: store.selectedArticleID)
-                            .frame(maxWidth: .infinity)
-                        favoritesColumn
-                    }
-                }
-            } else {
-                NavigationSplitView {
-                    SidebarView()
-                        .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
-                } detail: {
-                    HStack(spacing: 0) {
-                        ChronologieView()
-                            .frame(maxWidth: .infinity)
-                        favoritesColumn
-                    }
-                }
-            }
-        }
+        splitView
         .navigationTitle(store.title)
+        #if os(macOS)
         .navigationSubtitle(subtitle)
+        #endif
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Rechercher")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Picker("Langue", selection: $store.language) {
-                    ForEach(FeedLanguage.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .help("Flux français ou flux anglais")
-
                 Picker("Affichage", selection: $mode) {
                     ForEach(DisplayMode.allCases) { m in
                         Label(m.label, systemImage: m.icon).tag(m)
@@ -98,6 +70,7 @@ struct ContentView: View {
             store.timelineOpen = false
             store.ensureSelection()
         }
+        .onChange(of: store.articleOpenRequest) { compactColumn = .detail }
         .onAppear { store.ensureSelection() }
         .onChange(of: store.filter) { store.ensureSelection() }
         .onChange(of: store.searchText) { store.ensureSelection() }
@@ -122,6 +95,52 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(store.lastError ?? "")
+        }
+    }
+
+    /// Découpage en colonnes ; extrait du `body` pour garder l'expression compilable rapidement.
+    @ViewBuilder
+    private var splitView: some View {
+        if mode == .liste {
+            NavigationSplitView(preferredCompactColumn: $compactColumn) {
+                SidebarView(showArticles: { compactColumn = .content })
+                    .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+            } content: {
+                ArticleListView()
+                    .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
+            } detail: {
+                detailColumns {
+                    ReaderView(articleID: store.selectedArticleID, showResults: { compactColumn = .content })
+                }
+            }
+        } else {
+            NavigationSplitView(preferredCompactColumn: $compactColumn) {
+                SidebarView(showArticles: { compactColumn = .detail })
+                    .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+            } detail: {
+                detailColumns { ChronologieView() }
+            }
+        }
+    }
+
+    /// La colonne des favoris est réservée au Mac : elle n'apparaît ni sur iPhone ni sur iPad.
+    private var showsFavoritesColumn: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder
+    private func detailColumns<Main: View>(@ViewBuilder main: () -> Main) -> some View {
+        if showsFavoritesColumn {
+            HStack(spacing: 0) {
+                main().frame(maxWidth: .infinity)
+                favoritesColumn
+            }
+        } else {
+            main()
         }
     }
 

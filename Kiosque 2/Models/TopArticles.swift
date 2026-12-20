@@ -46,6 +46,34 @@ enum TopArticles {
         }
     }
 
+    /// Nombre d'actus proches proposées sous l'article ouvert.
+    static let relatedCount = 5
+
+    /// Nombre de vignettes gardées sous l'article sur iPhone et iPad, selon l'orientation.
+    static let relatedCountPortrait = 3
+    static let relatedCountLandscape = 4
+
+    /// Les derniers articles du même thème que `article`, sans l'article lui-même.
+    ///
+    /// Aucune analyse du texte : « similaire » veut dire « même thème, le plus récent ».
+    ///
+    /// - Parameters:
+    ///   - article: article ouvert.
+    ///   - articles: articles candidats.
+    ///   - themeByFeed: thème de chaque flux.
+    ///   - limit: nombre maximal d'articles renvoyés.
+    /// - Returns: au plus `limit` articles, du plus récent au plus ancien ; vide si le flux n'a pas de thème.
+    static func related(to article: Article,
+                        in articles: [Article],
+                        themeByFeed: [UUID: Theme],
+                        limit: Int = relatedCount) -> [Article] {
+        guard let theme = themeByFeed[article.feedID] else { return [] }
+        return Array(articles
+            .filter { $0.id != article.id && themeByFeed[$0.feedID] == theme }
+            .sorted { $0.date > $1.date }
+            .prefix(limit))
+    }
+
     /// Garde les sections des thèmes favoris, dans l'ordre où l'utilisateur les a ajoutés.
     ///
     /// - Parameters:

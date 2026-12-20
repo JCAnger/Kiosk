@@ -3,27 +3,44 @@ import SwiftUI
 @main
 struct KiosqueApp: App {
     @State private var store = LibraryStore()
+    /// Partagé par toute l'app : une seule lecture à voix haute à la fois.
+    @State private var speech = SpeechReader()
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
     @AppStorage("tint") private var tint: TintChoice = .blue
+    /// Écran de démarrage affiché par-dessus l'app pendant son chargement.
+    @State private var showSplash = true
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environment(store)
+                .environment(speech)
+                .overlay {
+                    if showSplash {
+                        SplashView(isPresented: $showSplash)
+                            .transition(.opacity)
+                    }
+                }
                 .tint(tint.color)
                 .preferredColorScheme(appearance.scheme)
+                #if os(macOS)
                 .frame(minWidth: 1280, minHeight: 620)
+                #endif
                 .task { await store.start() }
         }
+        #if os(macOS)
         .windowToolbarStyle(.unified)
+        #endif
         .commands { KiosqueCommands(store: store) }
 
+        #if os(macOS)
         Settings {
             SettingsView()
                 .environment(store)
                 .tint(tint.color)
                 .preferredColorScheme(appearance.scheme)
         }
+        #endif
     }
 }
 

@@ -13,7 +13,12 @@ enum RenameTarget: Identifiable {
 
 struct SidebarView: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// Quitte la barre latérale pour afficher les articles (iPhone, où elle occupe tout l'écran).
+    var showArticles: (() -> Void)?
     @State private var renaming: RenameTarget?
+    /// Sur iPhone et iPad, les réglages s'ouvrent dans une feuille (sur Mac : menu Kiosque > Réglages).
+    @State private var showSettings = false
 
     var body: some View {
         @Bindable var store = store
@@ -21,6 +26,7 @@ struct SidebarView: View {
         List(selection: $store.sidebar) {
             Section("Bibliothèque") {
                 smart(.all, "Tous les articles", "tray.full")
+                smart(.favoriteThemes, "Mes thèmes favoris", "star.square")
                 smart(.today, "Aujourd’hui", "sun.max")
                 smart(.unread, "Non lus", "circle.inset.filled")
                 smart(.starred, "Favoris", "star")
@@ -55,6 +61,13 @@ struct SidebarView: View {
                 }
             }
 
+            // Sur iPhone, la barre du haut est trop étroite : le sélecteur de mode est ici.
+            if horizontalSizeClass == .compact {
+                Section("Affichage") {
+                    ReaderModePicker()
+                }
+            }
+
             // Pas de liste à plat de tous les flux : des centaines de lignes avec icône ralentissent
             // la barre latérale. Les flux sont rangés dans des dossiers repliés par défaut.
             if !store.shownFolders.isEmpty {
@@ -73,6 +86,37 @@ struct SidebarView: View {
                                     Button("Supprimer le dossier", role: .destructive) { store.deleteFolder(folder.id) }
                                 }
                         }
+                    }
+                }
+            }
+
+            #if !os(macOS)
+            Section {
+                Button { showSettings = true } label: {
+                    Label("Réglages", systemImage: "gearshape")
+                }
+            }
+            #endif
+        }
+        #if !os(macOS)
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                SettingsView()
+                    .navigationTitle("Réglages")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("OK") { showSettings = false }
+                        }
+                    }
+            }
+        }
+        #endif
+        .toolbar {
+            if DeviceKind.isPhone, let showArticles {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: showArticles) {
+                        Label("Voir les articles", systemImage: "chevron.right")
                     }
                 }
             }
@@ -130,7 +174,7 @@ struct SidebarView: View {
                 }
             }
             if let site = feed.siteURL {
-                Button("Ouvrir le site") { NSWorkspace.shared.open(site) }
+                Button("Ouvrir le site") { SystemActions.open(site) }
             }
             Divider()
             Button("Supprimer le flux", role: .destructive) { store.deleteFeed(feed.id) }

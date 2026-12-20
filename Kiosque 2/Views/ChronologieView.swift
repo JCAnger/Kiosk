@@ -95,21 +95,36 @@ struct ChronologieView: View {
     private func rail(_ items: [Article]) -> some View {
         VStack(spacing: 0) {
             railHeader
-            ScrollView {
-                LazyVStack(spacing: DS.Spacing.small) {
-                    switch railTab {
-                    case .latest:
-                        ForEach(items) { railCard($0) }
-                    case .top:
-                        topContent
-                    case .themes:
-                        themesContent
-                    }
+            // Un `List` s'appuie sur la table native de macOS : toutes les lignes sont dans la liste,
+            // mais chacune n'est construite (et son image chargée) que lorsqu'elle va apparaître,
+            // puis elle est recyclée en défilant.
+            List {
+                switch railTab {
+                case .latest:
+                    ForEach(items) { railRow($0) }
+                case .top:
+                    topContent
+                case .themes:
+                    themesContent
                 }
-                .padding(DS.Spacing.small)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
         .background(AppBackground())
+    }
+
+    /// Ligne de la colonne : la carte, sans séparateur ni fond de ligne.
+    private func railRow(_ a: Article) -> some View {
+        railCard(a)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(rowInsets)
+    }
+
+    private var rowInsets: EdgeInsets {
+        EdgeInsets(top: DS.Spacing.small / 2, leading: DS.Spacing.small,
+                   bottom: DS.Spacing.small / 2, trailing: DS.Spacing.small)
     }
 
     private func railCard(_ a: Article) -> some View {
@@ -130,15 +145,18 @@ struct ChronologieView: View {
         if sections.isEmpty {
             ContentUnavailableView("Aucun article", systemImage: "flame",
                                    description: Text("Ajoutez des flux classés par thème pour voir une sélection ici."))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
         } else {
             ForEach(sections) { section in
-                Label(section.theme.label, systemImage: section.theme.icon)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, DS.Spacing.small)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(section.articles) { railCard($0) }
+                Section {
+                    ForEach(section.articles) { railRow($0) }
+                } header: {
+                    Label(section.theme.label, systemImage: section.theme.icon)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                }
             }
         }
     }
@@ -151,19 +169,20 @@ struct ChronologieView: View {
         if sections.isEmpty {
             ContentUnavailableView("Aucun thème", systemImage: "rectangle.stack",
                                    description: Text("Ajoutez des flux classés par thème pour les retrouver ici."))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
         } else {
             ForEach(sections) { section in
                 DisclosureGroup(isExpanded: expansion(of: section.theme)) {
-                    VStack(spacing: DS.Spacing.small) {
-                        ForEach(section.articles) { railCard($0) }
-                    }
-                    .padding(.top, DS.Spacing.small)
+                    ForEach(section.articles) { railRow($0) }
                 } label: {
                     Label(section.theme.label, systemImage: section.theme.icon)
                         .font(.headline)
                         .foregroundStyle(DS.Palette.accentBlue)
                 }
-                .padding(DS.Spacing.small)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .listRowInsets(rowInsets)
             }
         }
     }
@@ -220,7 +239,7 @@ struct HeroCard: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            ArticleImage(url: article.imageURL).frame(height: 340)
+            ArticleImage(url: article.imageURL, pageURL: article.link).frame(height: 340)
             VStack(alignment: .leading, spacing: 6) {
                 Text("À LA UNE · \(source.uppercased()) · \(article.date.relativeFR.uppercased())")
                     .font(.caption2.weight(.bold))
@@ -249,7 +268,7 @@ struct MediumCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ArticleImage(url: article.imageURL)
+            ArticleImage(url: article.imageURL, pageURL: article.link)
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             Text("\(source) · \(article.date.relativeFR)")
@@ -285,7 +304,7 @@ struct SmallCard: View {
                     .lineLimit(3)
             }
             Spacer(minLength: 0)
-            ArticleImage(url: article.imageURL)
+            ArticleImage(url: article.imageURL, pageURL: article.link)
                 .frame(width: 76, height: 76)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }

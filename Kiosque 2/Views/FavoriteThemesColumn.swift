@@ -61,28 +61,49 @@ struct FavoriteThemesColumn: View {
             ContentUnavailableView("Aucun article", systemImage: "tray",
                                    description: Text("Vos thèmes favoris n'ont pas d'article dans cette langue."))
         } else {
-            ScrollView {
-                LazyVStack(spacing: DS.Spacing.small) {
-                    ForEach(sections) { section in
-                        Label(section.theme.label, systemImage: section.theme.icon)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, DS.Spacing.small)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(section.articles) { card($0) }
-                    }
+            // Une section par thème favori, chacune avec son propre défilement et une hauteur égale.
+            VStack(spacing: 0) {
+                ForEach(sections) { section in
+                    if section.id != sections.first?.id { Divider() }
+                    themeSection(section)
                 }
-                .padding(DS.Spacing.small)
             }
         }
+    }
+
+    /// Un thème : son titre fixe, puis sa propre liste défilante d'articles.
+    ///
+    /// Un `List` ne construit (et ne charge l'image d') une ligne que lorsqu'elle va apparaître.
+    private func themeSection(_ section: TopSection) -> some View {
+        VStack(spacing: 0) {
+            Label(section.theme.label, systemImage: section.theme.icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, DS.Spacing.medium)
+                .padding(.vertical, DS.Spacing.small)
+                .accessibilityAddTraits(.isHeader)
+            List(section.articles) { article in
+                card(article)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: DS.Spacing.small / 2,
+                                              leading: DS.Spacing.small,
+                                              bottom: DS.Spacing.small / 2,
+                                              trailing: DS.Spacing.small))
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+        .frame(maxHeight: .infinity)
     }
 
     private func card(_ article: Article) -> some View {
         Button { open(article) } label: {
             ArticleCard(article: article,
                         feedTitle: store.feed(article.feedID)?.title ?? "",
-                        thumb: .small,
+                        thumb: .medium,
                         isSelected: article.id == store.selectedArticleID)
         }
         .buttonStyle(PressableStyle())

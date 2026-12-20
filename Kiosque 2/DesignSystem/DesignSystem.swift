@@ -43,7 +43,18 @@ enum DS {
         static let railWidth: CGFloat = 360
         /// Largeur de la colonne « Thèmes favoris ».
         static let favoritesWidth: CGFloat = 300
+        /// Largeur minimale, en pixels, des images des actus proches avant de chercher mieux sur la page.
+        static let relatedImageMinPixelWidth = 640
+        /// Rapport largeur / hauteur des photos « Dans le même thème » (rectangle peu haut).
+        static let relatedImageAspectRatio: CGFloat = 2
         static let unreadDot: CGFloat = 8
+        /// Écran de démarrage : taille du logo, échelle de départ et durée d'affichage.
+        static let splashLogo: CGFloat = 128
+        /// Logo de l'onglet « À propos » des Réglages.
+        static let aboutLogo: CGFloat = 80
+        static let splashDuration: Duration = .seconds(2)
+        /// Proportion du rayon des coins d'une icône d'app par rapport à son côté.
+        static let iconCornerRatio: CGFloat = 0.225
         /// Opacités du fond et du contour d'une carte sélectionnée.
         static let selectionTint: Double = 0.14
         static let selectionBorder: Double = 0.45
@@ -70,7 +81,11 @@ enum DS {
 struct AppBackground: View {
     var body: some View {
         ZStack {
+            #if os(macOS)
             Color(nsColor: .windowBackgroundColor)
+            #else
+            Color(uiColor: .systemBackground)
+            #endif
             LinearGradient(
                 colors: [DS.Palette.pastelBlue.opacity(0.55), DS.Palette.pastelGreen.opacity(0.55)],
                 startPoint: .topLeading,
@@ -93,7 +108,7 @@ extension View {
     @ViewBuilder
     func glassSurface(cornerRadius: CGFloat = DS.Radius.card, interactive: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26, *) {
+        if #available(macOS 26, iOS 26, *) {
             self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
             // Ombre douce et diffuse, jamais dure.
